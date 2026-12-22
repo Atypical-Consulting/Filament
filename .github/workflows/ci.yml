@@ -142,30 +142,6 @@ jobs:
       - name: Test
         run: dotnet run build.cs -- test-runtime
 
-  tmp-playground:
-    name: TEMPORARY playground engine check
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
-        with:
-          dotnet-version: |
-            8.0.x
-            10.0.x
-            11.0.x
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
-        with:
-          node-version: '24'
-      - run: dotnet workload install wasm-tools-net8
-      - run: dotnet run build.cs -- playground
-      - run: npm ci --prefix bench/harness
-      - run: dotnet build src/Filament.Generator -c Release -f net8.0 -p:TargetFramework=net8.0
-      - run: |
-          python3 -m http.server 4576 --directory artifacts/playground/wwwroot >/dev/null 2>&1 &
-          sleep 2
-          node playground/smoke.mjs http://localhost:4576/index.html
-
 # NOTE — deliberately NOT in CI:
 #
 #   bench/  The Playwright measurement harness behind BENCH.md. It needs a real browser plus
