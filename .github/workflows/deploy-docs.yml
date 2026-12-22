@@ -12,6 +12,7 @@ on:
       - 'playground/**'
       - 'src/**'
       - 'baseline/**'
+      - 'build.cs'
       - '.github/workflows/deploy-docs.yml'
   workflow_dispatch:
 
@@ -58,7 +59,9 @@ jobs:
       - name: Setup .NET
         uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - name: Install wasm-tools-net8 workload
         working-directory: .
@@ -68,25 +71,13 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-pages-${{ hashFiles('**/*.csproj') }}
+          key: ${{ runner.os }}-nuget-pages-${{ hashFiles('**/*.csproj', 'build.cs') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - name: Build the signals runtime
-        working-directory: src/filament-runtime
-        run: npm ci && npm run build
-
-      - name: Build the curated ref-pack (with manifest)
+      - name: Build the playground engine and stage it into the site
         working-directory: .
-        run: bash playground/make-refpack.sh playground/Filament.Playground/wwwroot/refpack --manifest
-
-      - name: Publish the playground engine
-        working-directory: .
-        run: dotnet publish playground/Filament.Playground -c Release -o /tmp/playground-publish
-
-      - name: Stage the engine into the site
-        working-directory: .
-        run: bash playground/stage-engine.sh /tmp/playground-publish/wwwroot website/public
+        run: dotnet run build.cs -- playground
 
       # The site is a PROJECT page served from /Filament/, not a domain root — astro.config.mjs
       # sets `base` accordingly and the build rewrites every asset and link under it. A

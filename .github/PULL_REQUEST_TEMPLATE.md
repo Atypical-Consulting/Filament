@@ -18,7 +18,7 @@ Closes #
 
 ## Checklist
 
-- [ ] `dotnet test Filament.sln` is green locally
+- [ ] `dotnet run build.cs -- test` is green locally
 - [ ] New behaviour is **measured against Blazor** via the oracle, not asserted from reasoning
 - [ ] `DECISIONS.md` records the decision and `BENCH.md` the measurement (append-only)
 - [ ] A witness fixture that flipped refused → supported was `git mv`d from `Unsupported/` into `Supported/`

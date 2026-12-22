@@ -19,17 +19,18 @@ divergence they find in production. When in doubt, refuse.
 
 ## Getting set up
 
-On a fresh clone, two npm steps come **before** the .NET build — the solution does not compile and
-the test suite does not pass without them:
+The build is [`build.cs`](build.cs), an [Isotope](https://github.com/Atypical-Consulting/Isotope) build
+([ADR 0039](docs/adr/0039-net-repositories-build-with-isotope.md)), and CI runs the same file. You need
+Node, the .NET 11 SDK (it runs `build.cs`) and the .NET 10 SDK (the projects target `net10.0`):
 
 ```bash
-npm ci                                              # root: esbuild, for tools/canon.mjs
-cd src/filament-runtime && npm ci && npm run build  # the runtime bundle
-cd -
-
-dotnet build Filament.sln
-dotnet test  Filament.sln
+dotnet run build.cs                  # list the targets
+dotnet run build.cs -- test          # npm installs, runtime bundle, restore, build, the .NET suite
+dotnet run build.cs -- test-runtime  # the signals runtime's own suite
 ```
+
+To work with plain `dotnet` or an IDE on a fresh clone, run `dotnet run build.cs -- root-tooling runtime`
+once first: the solution does not compile and the test suite does not pass without those two.
 
 Why each is needed, since neither is guessable from the error you'd otherwise get:
 
@@ -43,12 +44,6 @@ Why each is needed, since neither is guessable from the error you'd otherwise ge
 - **The runtime build** produces `src/filament-runtime/dist/filament.js`, which
   `examples/FilamentApp` copies into its `wwwroot` at build time. `dist/` is gitignored, being
   build output, so the solution won't compile until it exists.
-
-The signals runtime has its own suite:
-
-```bash
-cd src/filament-runtime && npm ci && npm test
-```
 
 The benchmark harness (`bench/`) needs Playwright and a real browser, and publishes multi-megabyte
 Blazor WASM baselines. It is **not** part of `dotnet test` and is not run in CI — its numbers are

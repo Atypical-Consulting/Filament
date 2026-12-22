@@ -23,10 +23,13 @@ dotnet_root() {
   echo "$d"
 }
 
+# Newest among the versions that HAVE a net10.0 ref dir, not the newest version outright: a machine with
+# the .NET 11 SDK (build.cs needs it) also holds an 11.x pack, which carries ref/net11.0 only.
 newest_ref_dir() { # <packs-root>/<pack>
   local best
-  best="$(find "$1" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -1)"
-  echo "$best/ref/net10.0"
+  best="$(find "$1" -mindepth 3 -maxdepth 3 -type d -path '*/ref/net10.0' | sort -V | tail -1)"
+  [[ -n "$best" ]] || { echo "FAIL: no <version>/ref/net10.0 under '$1' -- install a .NET 10 SDK" >&2; exit 1; }
+  echo "$best"
 }
 
 ROOT="$(dotnet_root)"

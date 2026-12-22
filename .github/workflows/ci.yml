@@ -1,6 +1,7 @@
 name: CI
 
-# Build and test the compiler on every push and pull request.
+# Build and test the compiler on every push and pull request. The steps themselves live in build.cs
+# (docs/adr/0039): each job below runs `dotnet run build.cs -- <targets>`, as you can on your machine.
 
 on:
   push:
@@ -33,15 +34,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
+      # 11 runs build.cs and builds the solution; 10 brings the runtime the net10.0 tests run on and the
+      # net10.0 reference packs.
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
-      # NOT optional, and not obvious: `dotnet test` shells out to `node`. 45 of the 46
-      # generator test files run tools/canon.mjs (the alpha-equivalence checker) against the
-      # emitted JS via Run.Node() in GateTests.cs, and there is no trait, Skip, or env-var
-      # gate on any of them — without node on PATH the whole generator suite fails.
-      # canon.mjs also needs esbuild; see the root `npm ci` below.
+      # NOT optional, and not obvious: `dotnet test` shells out to `node` (see RootTooling in build.cs).
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
           node-version: '24'
@@ -50,50 +51,22 @@ jobs:
             package-lock.json
             src/filament-runtime/package-lock.json
 
-      # canon.mjs minifies through `npx --no-install esbuild` resolved from the repo root, so
-      # the gate tests need a root node_modules. Without this they fail on any machine whose
-      # ~/.npm/_npx cache doesn't already happen to hold esbuild 0.28.1 — which is every clean
-      # checkout. The version is pinned exactly because the minified token stream IS what
-      # alpha-equivalence is computed over.
-      - name: Install root tooling (esbuild, for canon.mjs)
-        run: npm ci
-
-      # examples/FilamentApp copies the built runtime into its wwwroot at build time, so the
-      # SOLUTION does not compile on a clean checkout until dist/filament.js exists — and
-      # src/filament-runtime/dist/ is gitignored, being build output. This is exactly the
-      # `npm ci && npm run build` that the csproj's own error message tells you to run.
-      - name: Build the signals runtime
-        working-directory: src/filament-runtime
-        run: npm ci && npm run build
-
       # The repo has no packages.lock.json, so setup-dotnet's `cache: true` (which requires
       # lock files) cannot be used — cache the global NuGet package folder directly instead.
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj') }}
+          key: ${{ runner.os }}-nuget-${{ hashFiles('**/*.csproj', 'build.cs') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
 
-      - name: Restore
-        run: dotnet restore Filament.sln
+      # The first `dotnet run build.cs` compiles the file silently; doing it here puts that cost on its own line.
+      - name: Compile build.cs
+        run: dotnet build build.cs
 
-      - name: Build
-        run: dotnet build Filament.sln --no-restore -c Release
-
-      # The tests locate the repo root by walking up for DECISIONS.md (RepoPaths.Find), so
-      # they are cwd-independent but need the full checkout, not just the test binaries.
-      # -m:1 runs the three test projects one at a time instead of concurrently. On the Windows
-      # runner the generator suite takes ~5 minutes (vs ~30s on macOS) because every one of its
-      # gate tests shells out to node, and three testhosts competing for that box made the
-      # analyzer host miss vstest's 90s connection handshake — "Test Run Aborted", with every
-      # test that did run passing. Sequential costs a couple of minutes and removes the race;
-      # the raised timeout is belt-and-braces for a slow-but-not-wedged host.
-      - name: Test
-        env:
-          VSTEST_CONNECTION_TIMEOUT: 180
-        run: dotnet test Filament.sln --no-build -c Release -m:1 --logger "trx;LogFileName=test-results.trx"
+      - name: Build and test
+        run: dotnet run build.cs -- test --trx
 
       - name: Upload test results
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7
@@ -112,7 +85,9 @@ jobs:
 
       - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: |
+            10.0.x
+            11.0.x
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -122,39 +97,35 @@ jobs:
             package-lock.json
             src/filament-runtime/package-lock.json
 
-      - name: Install root tooling (esbuild, for canon.mjs)
-        run: npm ci
-
-      - name: Build the signals runtime
-        working-directory: src/filament-runtime
-        run: npm ci && npm run build
-
       - name: Cache NuGet packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: ~/.nuget/packages
-          key: ${{ runner.os }}-nuget-refpack-${{ hashFiles('**/*.csproj') }}
+          key: ${{ runner.os }}-nuget-refpack-${{ hashFiles('**/*.csproj', 'build.cs') }}
           restore-keys: |
             ${{ runner.os }}-nuget-
+
+      # The first `dotnet run build.cs` compiles the file silently; doing it here puts that cost on its own line.
+      - name: Compile build.cs
+        run: dotnet build build.cs
 
       # THE EQUIVALENCE PROOF (decision 144): the FULL suite, green, with FILAMENT_DOTNET_ROOT
       # pointed at the curated layout playground/refpack.list describes. This is what stops a
       # renovate SDK bump from silently growing the closure past the list: the playground would
       # ship a broken compiler, and this job fails loud instead.
       - name: Prove the curated ref-pack against the whole suite
-        env:
-          VSTEST_CONNECTION_TIMEOUT: 180
-        run: bash playground/prove-refpack.sh -m:1
+        run: dotnet run build.cs -- prove-refpack
 
   runtime:
     name: Signals runtime (vitest)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    defaults:
-      run:
-        working-directory: src/filament-runtime
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6
+        with:
+          dotnet-version: '11.0.x'
 
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7
         with:
@@ -162,13 +133,14 @@ jobs:
           cache: npm
           cache-dependency-path: src/filament-runtime/package-lock.json
 
-      - name: Install
-        run: npm ci
+      # The first `dotnet run build.cs` compiles the file silently; doing it here puts that cost on its own line.
+      - name: Compile build.cs
+        run: dotnet build build.cs
 
       # The runtime is the one part of the system the generator does NOT emit — it ships as
       # written, so its own suite is the only thing standing behind it.
       - name: Test
-        run: npm test
+        run: dotnet run build.cs -- test-runtime
 
 # NOTE — deliberately NOT in CI:
 #
